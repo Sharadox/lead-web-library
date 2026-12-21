@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/lead-web-library`, newest first.
 
+## 0.1.1
+
+Pins the platform's shared development builds (database-web-library 0.8.0-development.56), so every platform library gets one copy of each.
+
 ## 0.1.0
 
 - The lead tables as forward-only migrations for any schema (`createLeadMigrations`, `migrateLead`), built with
