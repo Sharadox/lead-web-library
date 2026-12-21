@@ -1,0 +1,8 @@
+@use "style/lead" as *;
+
+:where(.form) {
+  @include form;
+}
+:where(.buttons) {
+  @include buttons;
+}

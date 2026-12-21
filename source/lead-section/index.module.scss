@@ -1,0 +1,30 @@
+@use "style/lead" as *;
+
+:where(.section) {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  color: $text;
+  font-family: $font;
+}
+:where(.title) {
+  margin: 0;
+  font-family: $display;
+  font-size: 24px;
+  font-weight: 600;
+  text-align: start;
+}
+:where(.list) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:where(.item) {
+  display: flex;
+  width: 100%;
+}

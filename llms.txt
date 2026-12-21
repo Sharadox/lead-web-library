@@ -1,10 +1,12 @@
 # lead-web-library
 
-> Leads for web applications: requests before a quotation, their source and their follow-ups, until they are quoted or lost.
+> Leads for web applications: requests before a quotation (contact form, by hand, referral), their follow-ups, until they are quoted or lost. Tables, functions, API operations and screens, depending on no other domain library.
 
 This file describes the repository itself, for language models and agents.
 
 - Repository: https://github.com/Sharadox/lead-web-library (Sharadox organization; main branch `index`, work on `<feature>.development` → `development` → `index`)
-- Agents: AGENTS.md (purpose, layout, commands, rules, how its specialist agent works); the workspace guide is https://github.com/Sharadox/sharadox-tool/blob/index/AGENTS.md
-- Commands: pnpm install, pnpm test:unit, pnpm build, pnpm lint, pnpm type-check, pnpm verify
+- Package: @sharadox/lead-web-library; one entry point per module: lead-migration (createLeadMigrations, LEAD_OUTSIDE_REFERENCES), lead-migrate (migrateLead), lead-create, lead-read, lead-list, lead-update, lead-follow-up-add, lead-follow-up-finish, lead-quote, lead-lose, lead-query, lead-refusal (LeadRefusal), lead-operation (createLeadOperations: { name, way, description, input, output, run } with zod), lead-section, lead-card, lead-add, lead-words, test-lead-database (createTestLeadDatabase)
+- States from facts: new, following-up (an open follow-up), quoted (lead_quoted), lost (lead_lost)
+- Agents: AGENTS.md (purpose, layout, commands, rules, how its specialist agent works); README.md has the full API; the workspace guide is https://github.com/Sharadox/sharadox-tool/blob/index/AGENTS.md
+- Commands: pnpm install, pnpm test:unit (PGlite in memory, 100% coverage), pnpm build, pnpm lint, pnpm type-check, pnpm verify
 - License: Sharadox Open Source License (Licença de Código Aberto Sharadox) 0.3.0; LICENSE.md links the binding Portuguese text (source/license/portuguese.md) and the English translation (source/license/english.md)
