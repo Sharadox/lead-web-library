@@ -1,0 +1,32 @@
+@use "style/lead" as *;
+
+:where(.lead) {
+  display: flex;
+  width: 100%;
+  color: $text;
+  font-family: $font;
+  transition: opacity 0.2s ease;
+}
+:where(.lead[aria-busy="true"]) {
+  opacity: 0.6;
+}
+:where(.facts) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 12px;
+  width: 100%;
+}
+:where(.about) {
+  color: $soft;
+  font-size: 14px;
+  text-align: start;
+}
+:where(.buttons) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}

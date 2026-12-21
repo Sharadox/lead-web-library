@@ -4,4 +4,11 @@ What changed in each version of `@sharadox/lead-web-library`, newest first.
 
 ## 0.1.0
 
-Started from the Sharadox library template: the scaffold, its license and the branch flow.
+- The lead tables as forward-only migrations for any schema (`createLeadMigrations`, `migrateLead`), built with
+  database-web-library's helpers: sources as type tables, presence tables, follow-ups and the closing facts.
+- `createLead`, `readLead`, `listLeads` (paged per state), `updateLead`, `addLeadFollowUp`, `finishLeadFollowUp`,
+  `quoteLead` and `loseLead`, refusing with `LeadRefusal`.
+- The operations `lead-list`, `lead-read`, `lead-create`, `lead-update`, `lead-follow-up-add`,
+  `lead-follow-up-finish`, `lead-quote` and `lead-lose` (`createLeadOperations`).
+- The screens: `LeadSection`, `LeadCard`, `LeadAdd` and their dialogs, in English and Portuguese.
+- `createTestLeadDatabase` for tests.
