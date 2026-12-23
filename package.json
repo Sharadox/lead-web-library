@@ -1,6 +1,6 @@
 {
   "name": "@sharadox/lead-web-library",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Leads for web applications: requests before a quotation, their source and their follow-ups, until they are quoted or lost.",
   "private": false,
   "license": "SEE LICENSE IN LICENSE.md",
@@ -72,7 +72,7 @@
   },
   "dependencies": {
     "@sharadox/database-web-library": "0.8.0-development.56",
-    "@sharadox/interface-web-library": "0.5.3-development.53",
+    "@sharadox/interface-web-library": "0.5.4-development.56",
     "@sharadox/web-library": "^0.11.1",
     "kysely": "^0.28.21",
     "zod": "^4.6.7"
