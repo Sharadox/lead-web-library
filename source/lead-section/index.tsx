@@ -58,21 +58,26 @@ function LoadedLeads({
             timeZone={timeZone}
             now={now}
             pending={pending}
-            {...(quote ? { onQuote: () => void list.remove(lead.id, () => run(() => quote(lead.id))) } : {})}
+            {...(quote
+              ? { onQuote: () => void list.remove(lead.id, () => run(() => quote(lead.id), words.quoted)) }
+              : {})}
             {...(followUpAdd
               ? {
                   onFollowUp: (dueAt: string, noteText: string) => {
-                    const add = () => run(() => followUpAdd(lead.id, dueAt, noteText));
+                    const add = () => run(() => followUpAdd(lead.id, dueAt, noteText), words.followUpAdded);
                     // A new lead moves to Following Up; one followed up already stays here.
                     return lead.state === "new" ? list.remove(lead.id, add) : add();
                   },
                 }
               : {})}
             {...(followUpFinish && lead.nextFollowUpId
-              ? { onFollowUpFinish: () => void run(() => followUpFinish(lead.nextFollowUpId!)) }
+              ? { onFollowUpFinish: () => void run(() => followUpFinish(lead.nextFollowUpId!), words.followUpFinished) }
               : {})}
             {...(lose
-              ? { onLose: (reasonText: string) => list.remove(lead.id, () => run(() => lose(lead.id, reasonText))) }
+              ? {
+                  onLose: (reasonText: string) =>
+                    list.remove(lead.id, () => run(() => lose(lead.id, reasonText), words.lost)),
+                }
               : {})}
           />
         </li>
@@ -86,7 +91,8 @@ function LoadedLeads({
 /**
  * One state's leads on the Leads area (New, Following Up, Quoted, Lost): its heading at once, a skeleton card per
  * lead while they are on their way, then a card per lead, a page at a time. A change shows at once (a quoted or lost
- * lead leaves the section with a loader, and comes back if the server refuses), and its result as a notification.
+ * lead leaves the section with a loader, and comes back if the server refuses), and its result as a notification
+ * that says what was done ("Quotation made.", "Follow-up added.", "Follow-up done.", "Marked as lost.").
  * Needs interface-web-library's `ToastProvider` above it.
  *
  * @example

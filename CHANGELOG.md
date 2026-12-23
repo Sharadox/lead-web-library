@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/lead-web-library`, newest first.
 
+## 0.1.6
+
+Each lead change's notification says what was done: Quotation made., Follow-up added., Follow-up done., Marked as lost. (and in Portuguese), instead of Done.
+
 ## 0.1.5
 
 Uses the newest development builds (web-library 0.12.1-development.75, interface-web-library 0.5.5-development.59 and the libraries below them), so the Luis Pires Decor sites install one copy of each.
