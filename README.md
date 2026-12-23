@@ -93,7 +93,8 @@ const lead = await create.run(database, create.input.parse(body));
 
 - `lead-section`: `<LeadSection state locale timeZone now leads readLeadPage? actions? words? />`: one state's leads
   (its heading `lead-<state>` for the area's side menu), skeleton cards while on their way, a page at a time; quoting
-  or losing removes the card at once (back if refused), results as notifications. `actions` are server actions
+  or losing removes the card at once (back if refused), results as notifications saying what was done (the words'
+  `quoted`, `followUpAdded`, `followUpFinished`, `lost`). `actions` are server actions
   answering a `ScreenAnswer`: `quote(leadId)`, `followUpAdd(leadId, dueAt "yyyy-mm-ddThh:mm" in company time, note)`,
   `followUpFinish(followUpId)`, `lose(leadId, reason)`; a button shows only with its action.
 - `lead-card`: `<LeadCard lead … />` and `LeadView` (a `LeadSummary` with `partyName` and `itemTypeNames`, which the

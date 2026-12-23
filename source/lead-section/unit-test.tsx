@@ -60,7 +60,27 @@ test("a lead quoted leaves the section at once, with a notification once done", 
   await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Make a Quotation" })[0]!));
   expect(quote).toHaveBeenCalledWith(ANA.id);
   expect(names()).toEqual(["Rui Matos"]);
-  expect(screen.getByText("Done.")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Quotation made.");
+});
+
+test("each change says what was done, in the reader's language", async () => {
+  const done = vi.fn(async () => null);
+  await act(async () =>
+    show(
+      Promise.resolve({ items: [ANA, RUI], nextCursor: null }),
+      { quote: done, lose: done, followUpAdd: done },
+      { locale: "pt" },
+    ),
+  );
+  await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Fazer Orçamento" })[0]!));
+  expect(screen.getAllByRole("status").map((toast) => toast.textContent)).toEqual(["Orçamento feito."]);
+  fireEvent.click(screen.getByRole("button", { name: "Marcar como Perdido" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Motivo" }), { target: { value: "Sem resposta." } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Guardar" })));
+  expect(screen.getAllByRole("status").map((toast) => toast.textContent)).toEqual([
+    "Orçamento feito.",
+    "Marcado como perdido.",
+  ]);
 });
 
 test("a refused change comes back, with why", async () => {
@@ -102,6 +122,11 @@ test("a new lead followed up moves on; one followed up already stays; its follow
   expect(names()).toEqual(["Inês Sá"]);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Follow-Up Done" })));
   expect(followUpFinish).toHaveBeenCalledWith("01900000-0000-7000-8000-0000000000f1");
+  expect(screen.getAllByRole("status").map((toast) => toast.textContent)).toEqual([
+    "Follow-up added.",
+    "Follow-up added.",
+    "Follow-up done.",
+  ]);
 });
 
 test("without actions, no buttons", async () => {

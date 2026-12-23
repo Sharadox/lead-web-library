@@ -34,6 +34,14 @@ export interface LeadWords {
   cancel: string;
   close: string;
   done: string;
+  /** Said once Make a Quotation is done. */
+  quoted: string;
+  /** Said once a follow-up is added. */
+  followUpAdded: string;
+  /** Said once a follow-up is done. */
+  followUpFinished: string;
+  /** Said once a lead is marked as lost. */
+  lost: string;
   failed: string;
   /** Refusals the screens don't know (another library's). */
   refused: string;
