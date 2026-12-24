@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/lead-web-library`, newest first.
 
+## 0.1.8
+
+Built with interface-web-library 0.5.8-development.69.
+
 ## 0.1.7
 
 Uses interface-web-library 0.5.7-development.66 (NumberField sends pasted and filled-in numbers at once; Select never wider than its box), so every library of the platform installs one copy of it.
