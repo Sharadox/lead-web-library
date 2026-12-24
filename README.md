@@ -98,7 +98,7 @@ const lead = await create.run(database, create.input.parse(body));
   answering a `ScreenAnswer`: `quote(leadId)`, `followUpAdd(leadId, dueAt "yyyy-mm-ddThh:mm" in company time, note)`,
   `followUpFinish(followUpId)`, `lose(leadId, reason)`; a button shows only with its action.
 - `lead-card`: `<LeadCard lead … />` and `LeadView` (a `LeadSummary` with `partyName` and `itemTypeNames`, which the
-  application adds).
+  application adds). Its buttons come after its details: beside them where there is room, under them on a phone.
 - `lead-add`: `<LeadAdd locale itemTypes create />`: the Add Lead button and its dialog.
 - `lead-follow-up-dialog`, `lead-lose-dialog`: the dialogs.
 - `lead-words`: `LEAD_WORDS` (English and Portuguese), `explainRefusal`.

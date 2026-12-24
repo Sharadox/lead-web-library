@@ -14,9 +14,9 @@ const FOLLOW_UP_TIME = "10:00";
 
 /**
  * One lead's card: who it is from (or "No Client Yet"), what they wrote, where it came from, what it is about, its next
- * follow-up (marked overdue once past), why it was lost; and its buttons, centered on the card's height: Make a
- * Quotation, Follow Up (a dialog), Follow-Up Done and Mark as Lost (a dialog), each only with its handler and only
- * while the lead is open.
+ * follow-up (marked overdue once past), why it was lost; then its buttons (beside the details, centered on the card's
+ * height, or under them on a phone): Make a Quotation, Follow Up (a dialog), Follow-Up Done and Mark as Lost (a
+ * dialog), each only with its handler and only while the lead is open.
  *
  * @example
  * <LeadCard lead={lead} locale="en" words={LEAD_WORDS.en} timeZone="Europe/Lisbon" now={now} onQuote={quote} />
@@ -67,19 +67,28 @@ export function LeadCard({
   );
   return (
     <article className={styles.lead} aria-busy={pending || undefined}>
-      <Card title={lead.partyName ?? words.noParty} description={lead.messageText} action={buttons || undefined}>
-        <div className={styles.facts}>
-          <StatusBadge>{words.sources[lead.source]}</StatusBadge>
-          {overdue && <StatusBadge tone="danger">{words.overdue}</StatusBadge>}
-          {lead.itemTypeNames && lead.itemTypeNames.length > 0 && (
-            <span className={styles.about}>{lead.itemTypeNames.join(", ")}</span>
-          )}
-          {lead.nextFollowUpAt && (
-            <span className={styles.about}>
-              {words.followUpOn} {formatLeadTime(lead.nextFollowUpAt, locale, timeZone)}
-            </span>
-          )}
-          {lead.lostReasonText && <span className={styles.about}>{lead.lostReasonText}</span>}
+      {/* Its buttons after its details: beside them, centered on the card's height, where there is room; under them
+      on a phone (never between its heading and its details, as a card's own action would be). */}
+      <Card>
+        <div className={styles.layout}>
+          <div className={styles.body}>
+            <h2 className={styles.title}>{lead.partyName ?? words.noParty}</h2>
+            {lead.messageText && <div className={styles.description}>{lead.messageText}</div>}
+            <div className={styles.facts}>
+              <StatusBadge>{words.sources[lead.source]}</StatusBadge>
+              {overdue && <StatusBadge tone="danger">{words.overdue}</StatusBadge>}
+              {lead.itemTypeNames && lead.itemTypeNames.length > 0 && (
+                <span className={styles.about}>{lead.itemTypeNames.join(", ")}</span>
+              )}
+              {lead.nextFollowUpAt && (
+                <span className={styles.about}>
+                  {words.followUpOn} {formatLeadTime(lead.nextFollowUpAt, locale, timeZone)}
+                </span>
+              )}
+              {lead.lostReasonText && <span className={styles.about}>{lead.lostReasonText}</span>}
+            </div>
+          </div>
+          {buttons}
         </div>
       </Card>
       {onFollowUp && (

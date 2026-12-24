@@ -86,3 +86,22 @@ test("Mark as Lost asks why; a refused save keeps the dialog open, Cancel closes
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(document.querySelector("dialog[open]:not([data-closing])")).toBeNull();
 });
+
+test("a lead's buttons come after its details (who, what, where from, what about), as on a phone they show", () => {
+  render(
+    <LeadCard
+      {...base}
+      lead={testLeadView({ itemTypeNames: ["Armchair", "Cushion"] })}
+      onQuote={vi.fn()}
+      onLose={vi.fn()}
+    />,
+  );
+  const button = screen.getByRole("button", { name: "Make a Quotation" });
+  for (const detail of [
+    screen.getByRole("heading", { name: "Ana Costa" }),
+    screen.getByText("Two armchairs to reupholster."),
+    screen.getByText("Contact Form"),
+    screen.getByText("Armchair, Cushion"),
+  ])
+    expect(detail.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

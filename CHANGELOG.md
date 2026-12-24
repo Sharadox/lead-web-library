@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/lead-web-library`, newest first.
 
+## 0.1.9
+
+A lead card's buttons come after its details: beside them where there is room, under them on a phone.
+
 ## 0.1.8
 
 Built with interface-web-library 0.5.8-development.69.
