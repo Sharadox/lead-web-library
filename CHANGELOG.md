@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/lead-web-library`, newest first.
 
+## 0.1.10
+
+interface-web-library 0.5.9: notifications above dialogs.
+
 ## 0.1.9
 
 A lead card's buttons come after its details: beside them where there is room, under them on a phone.
