@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/lead-web-library`, newest first.
 
+## 0.1.12
+
+One copy of each library: interface 0.5.11-development.80.
+
 ## 0.1.11
 
 Titled cards and sections say what they are, in plain words (English and Portuguese); interface 0.5.10.
