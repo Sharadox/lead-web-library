@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/lead-web-library`, newest first.
 
+## 0.1.11
+
+Titled cards and sections say what they are, in plain words (English and Portuguese); interface 0.5.10.
+
 ## 0.1.10
 
 interface-web-library 0.5.9: notifications above dialogs.
