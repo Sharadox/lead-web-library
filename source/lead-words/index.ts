@@ -10,6 +10,12 @@ import type { LeadLocale, LeadWords } from "@sharadox/lead-web-library/lead-word
 export const LEAD_WORDS: Readonly<Record<LeadLocale, LeadWords>> = {
   en: {
     states: { new: "New", "following-up": "Following Up", quoted: "Quoted", lost: "Lost" },
+    stateTexts: {
+      new: "People who just asked for something and haven't had an answer yet. Answer them first.",
+      "following-up": "People you are talking to, with a date to get back to them.",
+      quoted: "People who were sent a quotation and haven't decided yet.",
+      lost: "People who decided not to go ahead. They stay here in case they come back.",
+    },
     empty: {
       new: "No New Leads",
       "following-up": "No Leads to Follow Up",
@@ -54,6 +60,12 @@ export const LEAD_WORDS: Readonly<Record<LeadLocale, LeadWords>> = {
   },
   pt: {
     states: { new: "Novos", "following-up": "Em Acompanhamento", quoted: "Orçamentados", lost: "Perdidos" },
+    stateTexts: {
+      new: "Pessoas que acabaram de pedir algo e ainda não tiveram resposta. Responda-lhes primeiro.",
+      "following-up": "Pessoas com quem está a falar, com uma data para voltar a contactá-las.",
+      quoted: "Pessoas a quem foi enviado um orçamento e que ainda não decidiram.",
+      lost: "Pessoas que decidiram não avançar. Ficam aqui caso voltem.",
+    },
     empty: {
       new: "Sem Pedidos Novos",
       "following-up": "Sem Pedidos para Acompanhar",
