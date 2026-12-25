@@ -6,6 +6,15 @@ import { testLeadView } from "@sharadox/lead-web-library/lead-test-view";
 import { LEAD_WORDS } from "@sharadox/lead-web-library/lead-words";
 
 afterEach(cleanup);
+// Each button tells its look (the interface's classes are empty here), to see that no action is a bare word.
+vi.mock("@sharadox/interface-web-library/button", async (original) => {
+  const { Button } = await original<typeof import("@sharadox/interface-web-library/button")>();
+  return {
+    Button: (properties: Parameters<typeof Button>[0]) => (
+      <Button {...properties} data-look={properties.look ?? "primary"} />
+    ),
+  };
+});
 
 const NOW = new Date("2027-01-05T12:00:00Z");
 const base = { locale: "en", words: LEAD_WORDS.en, timeZone: "Europe/Lisbon", now: NOW } as const;
@@ -29,6 +38,12 @@ test("shows who, what, where from and what about, and an open lead's buttons", (
     "Make a Quotation",
     "Follow Up",
     "Mark as Lost",
+  ]);
+  // Every action is a real button: the quotation the main one, the others secondary, never a bare word.
+  expect(screen.getAllByRole("button").map((button) => button.getAttribute("data-look"))).toEqual([
+    "primary",
+    "secondary",
+    "secondary",
   ]);
 });
 
