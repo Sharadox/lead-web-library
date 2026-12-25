@@ -59,7 +59,7 @@ export function LeadCard({
         </Button>
       )}
       {onLose && (
-        <Button look="plain" disabled={pending} onClick={() => show("lose")}>
+        <Button look="secondary" disabled={pending} onClick={() => show("lose")}>
           {words.lose}
         </Button>
       )}

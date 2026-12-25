@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/lead-web-library`, newest first.
 
+## 0.1.13
+
+Mark as Lost is a secondary button like Follow Up, never a bare word.
+
 ## 0.1.12
 
 One copy of each library: interface 0.5.11-development.80.
