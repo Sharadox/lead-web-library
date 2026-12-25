@@ -43,6 +43,10 @@ const names = () =>
 test("its heading at once, skeleton cards while the leads are on their way", () => {
   show(new Promise(() => {}));
   expect(screen.getByRole("heading", { name: "New" }).id).toBe("lead-new");
+  // Under the heading, what the leads in it are.
+  expect(screen.getByRole("heading", { name: "New" }).nextElementSibling!.textContent).toBe(
+    "People who just asked for something and haven't had an answer yet. Answer them first.",
+  );
   expect(screen.getAllByRole("status", { name: "Loading…" })).toHaveLength(1);
   expect(document.querySelectorAll("[aria-busy='true'] li")).toHaveLength(3);
 });

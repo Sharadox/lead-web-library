@@ -8,6 +8,8 @@ export type LeadLocale = "en" | "pt";
 export interface LeadWords {
   /** Each state, as a section heading and a badge. */
   states: Record<LeadState, string>;
+  /** What the leads of each state are, under its heading, in plain words. */
+  stateTexts: Record<LeadState, string>;
   /** What a section says when it has no lead. */
   empty: Record<LeadState, string>;
   sources: Record<LeadSource, string>;

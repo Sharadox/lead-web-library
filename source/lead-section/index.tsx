@@ -106,6 +106,7 @@ export function LeadSection(properties: LeadSectionProperties) {
       <h2 id={`lead-${state}`} className={styles.title}>
         {words.states[state]}
       </h2>
+      <p className={styles.description}>{words.stateTexts[state]}</p>
       <Suspense
         fallback={
           <ul className={styles.list} aria-busy="true">
