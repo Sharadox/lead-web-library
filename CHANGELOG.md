@@ -2,9 +2,13 @@
 
 What changed in each version of `@sharadox/lead-web-library`, newest first.
 
-## 0.1.14
+## 0.1.15
 
 Mark as Lost is a secondary button like Follow Up, never a bare word. interface-web-library 0.6.0.
+
+## 0.1.14
+
+interface-web-library 0.5.13: on a phone a card's buttons share the row even when drawn wide.
 
 ## 0.1.13
 
