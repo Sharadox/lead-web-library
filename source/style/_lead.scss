@@ -1,0 +1,25 @@
+// The lead screens' look, from the interface's custom properties (an application's `InterfaceTheme`), each with a
+// plain default, so the screens wear the company's colors and fonts like the interface's own pieces.
+
+$text: var(--interface-text, #111111);
+$soft: var(--interface-text-soft, #5e5e5e);
+$line: var(--interface-line, #e5e5e5);
+$font: var(--interface-font, inherit);
+$display: var(--interface-font-display, inherit);
+
+// A dialog's form: its fields in a column.
+@mixin form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+// A row of buttons at the end (Cancel, Save).
+@mixin buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}

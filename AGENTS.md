@@ -6,6 +6,11 @@ The guide for any agent (or person) working in this repository. It is vendor-neu
 
 Leads for web applications: requests before a quotation, their source and their follow-ups, until they are quoted or lost.
 
+- The tables are migrations for any schema (`createLeadMigrations`), built with database-web-library's helpers and following the workspace's Database rules; a migration once merged is never edited (its checksum is recorded), changes are new migrations.
+- Things of other libraries (a Party, a referral code, an item type, a job) are ids without foreign keys (`LEAD_OUTSIDE_REFERENCES`): keep this library free of other domain libraries; the platform adds the keys.
+- Operations follow the platform's shape (`{ name, way, description, input, output, run }`, zod); refusals are thrown `LeadRefusal`s.
+- Database tests run on PGlite (`createTestLeadDatabase`), which takes a few seconds per test: the timeouts are 120 s. Screen tests choose happy-dom in their first line.
+
 ## Layout
 
 - `source/`: the code, one thing per folder named after it (`index.ts(x)`, with `type.ts`, `index.module.scss`, `unit-test.ts(x)`, `benchmark-test.ts` beside it); imports use the package name (`@sharadox/<repository>/…`), never `@/`
