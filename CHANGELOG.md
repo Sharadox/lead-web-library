@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/lead-web-library`, newest first.
 
+## 0.1.16
+
+Documentation from its JSDoc: documentation.json, llms.txt and a short README, written by documentation-generate; a shorter agent guide.
+
 ## 0.1.15
 
 Mark as Lost is a secondary button like Follow Up, never a bare word. interface-web-library 0.6.0.

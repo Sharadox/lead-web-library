@@ -1,0 +1,1890 @@
+{
+  "name": "@sharadox/lead-web-library",
+  "description": "Leads for web applications: requests before a quotation, their source and their follow-ups, until they are quoted or lost.",
+  "homepage": "https://sharadox.com/en/documentation/lead-web-library",
+  "install": "pnpm add @sharadox/lead-web-library",
+  "guide": "Leads for web applications: requests before a quotation (from the contact form, added by hand, or from a referral),\ntheir follow-ups, until they are quoted or lost. Tables, functions, API operations and screens, depending on no other\ndomain library.\n\n## Tables\n\nIn the application's schema (`platform` by default), by the workspace's Database rules (UUIDv7 ids, the audit columns\non every table, one table per type, presence tables, facts named in the past tense):\n\n| Table                                               | Columns                             | Notes                                                   |\n| --------------------------------------------------- | ----------------------------------- | ------------------------------------------------------- |\n| `lead`                                              | message_text (1–10,000)             |                                                         |\n| `lead_contact_form`, `lead_manual`, `lead_referral` | lead_id (unique)                    | Exactly one source per lead, checked at commit          |\n| `lead_party`                                        | lead_id (unique), party_id          | Presence                                                |\n| `lead_referral_code`                                | lead_id (unique), referral_code_id  | Presence                                                |\n| `lead_item_type`                                    | lead_id, item_type_id (unique pair) | Any number                                              |\n| `lead_follow_up`                                    | lead_id, due_at, note_text          | A closed lead takes no new one (trigger: `lead-closed`) |\n| `lead_follow_up_done`                               | lead_follow_up_id (unique)          | Fact                                                    |\n| `lead_quoted`                                       | lead_id (unique), job_id (unique)   | Fact                                                    |\n| `lead_lost`                                         | lead_id (unique), reason_text       | Fact; at most one of quoted and lost                    |\n\n`party_id`, `referral_code_id`, `item_type_id` and `job_id` name things of other libraries, so they have no foreign\nkey here: `LEAD_OUTSIDE_REFERENCES` lists them for an application that has those tables to add the keys.\n\n**States**, from the facts: `quoted` (`lead_quoted`), `lost` (`lead_lost`), `following-up` (a follow-up not done),\notherwise `new`. Quoting or losing a lead marks its open follow-ups done in the same transaction.\n\n## API\n\nEach export has its own entry point (`@sharadox/lead-web-library/<name>`); types are in `…/<name>/type`. Every\nfunction takes a Kysely database or transaction (it works inside the caller's transaction) and throws `LeadRefusal`\n(`lead-not-found`, `lead-closed`, `follow-up-not-found`, `follow-up-done`) when it refuses.\n\n### Tables\n\n- `lead-migration`: `createLeadMigrations({ schema?, actorTable? })` → `Migration[]` (`0001-lead`, with the schema's\n  audit and type-count functions); `LEAD_MIGRATION_TABLE` (`lead_migration`); `LEAD_OUTSIDE_REFERENCES`.\n- `lead-migrate`: `migrateLead(database, options?)`: on its own, the schema made when missing, the search path put\n  back.\n- `lead-database/type`: `LeadDatabase`, the Kysely types.\n- `test-lead-database`: `createTestLeadDatabase()` → `{ database, close, createActor }`, PGlite for tests.\n\n### Functions\n\n| Module                  | Export                                                                                                                         |\n| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |\n| `lead-create`           | `createLead(database, { source, messageText, partyId?, referralCodeId?, itemTypeIds? })` → `Lead`                              |\n| `lead-read`             | `readLead(database, { leadId })` → `Lead` (with its follow-ups)                                                                |\n| `lead-list`             | `listLeads(database, { state?, cursor?, limit? })` → `Page<LeadSummary>`                                                       |\n| `lead-update`           | `updateLead(database, { leadId, messageText?, partyId?, referralCodeId?, itemTypeIds? })` → `Lead` (`null` takes a value away) |\n| `lead-follow-up-add`    | `addLeadFollowUp(database, { leadId, dueAt, noteText })` → `LeadFollowUp`                                                      |\n| `lead-follow-up-finish` | `finishLeadFollowUp(database, { followUpId })` → `LeadFollowUp`                                                                |\n| `lead-quote`            | `quoteLead(database, { leadId, jobId })` → `Lead`                                                                              |\n| `lead-lose`             | `loseLead(database, { leadId, reasonText })` → `Lead`                                                                          |\n| `lead-query`            | `selectLeads`, `selectFollowUps`, `lockLead`, `LEAD_STATE`, `NEXT_FOLLOW_UP_AT`, `CLOSED_AT`                                   |\n| `lead-refusal`          | `LeadRefusal`, `isLeadRefusal`                                                                                                 |\n| `lead-transaction`      | `inLeadTransaction(database, work)`                                                                                            |\n\nLists are ordered per state: New (and all) newest first, Following Up by the soonest follow-up, Quoted and Lost by the\nlatest closed.\n\n```ts\nconst lead = await createLead(database, { source: \"contact-form\", messageText, partyId: party.id });\nawait addLeadFollowUp(database, { leadId: lead.id, dueAt: new Date(\"2027-01-04T10:00Z\"), noteText: \"Call back.\" });\nawait quoteLead(transaction, { leadId: lead.id, jobId: job.id });\n```\n\n### Operations (agent-first)\n\n`createLeadOperations()` → a record of operations `{ name, way, description, input, output, run }` (zod schemas), all\nof the `lead` Action, for the application's registry (API routes, server actions, OpenAPI, `llms.txt`): `lead-list`,\n`lead-read` (read), `lead-create` (create), `lead-update`, `lead-follow-up-add`, `lead-follow-up-finish`, `lead-quote`,\n`lead-lose` (write). The application checks the way, parses with `input`, and answers a thrown `LeadRefusal` as\n`{ \"refused\": reason }`.\n\n```ts\nconst create = createLeadOperations()[\"lead-create\"];\nconst lead = await create.run(database, create.input.parse(body));\n```\n\n### Screens\n\n- `lead-section`: `<LeadSection state locale timeZone now leads readLeadPage? actions? words? />`: one state's leads\n  (its heading `lead-<state>` for the area's side menu), skeleton cards while on their way, a page at a time; quoting\n  or losing removes the card at once (back if refused), results as notifications saying what was done (the words'\n  `quoted`, `followUpAdded`, `followUpFinished`, `lost`). `actions` are server actions\n  answering a `ScreenAnswer`: `quote(leadId)`, `followUpAdd(leadId, dueAt \"yyyy-mm-ddThh:mm\" in company time, note)`,\n  `followUpFinish(followUpId)`, `lose(leadId, reason)`; a button shows only with its action.\n- `lead-card`: `<LeadCard lead … />` and `LeadView` (a `LeadSummary` with `partyName` and `itemTypeNames`, which the\n  application adds). Its buttons come after its details: beside them where there is room, under them on a phone.\n- `lead-add`: `<LeadAdd locale itemTypes create />`: the Add Lead button and its dialog.\n- `lead-follow-up-dialog`, `lead-lose-dialog`: the dialogs.\n- `lead-words`: `LEAD_WORDS` (English and Portuguese), `explainRefusal`.\n- `lead-time`: `formatLeadTime`, `nextDayAt`.\n- `lead-test-view`: `testLeadView(changes)`, a `LeadView` for tests.",
+  "modules": [
+    {
+      "name": "lead-add",
+      "summary": "",
+      "exports": [
+        {
+          "name": "LeadAdd",
+          "kind": "component",
+          "import": "@sharadox/lead-web-library/lead-add",
+          "signatures": ["LeadAdd(properties: LeadAddProperties): Element"],
+          "summary": "The Leads area's Add Lead button, before any list: a dialog with the message and what it is about, then Save or\nCancel. Save waits with a spinner; the dialog closes once the lead is made, and a notification says so. Needs\ninterface-web-library's `ToastProvider` above it.",
+          "examples": [
+            "<LeadAdd locale=\"en\" itemTypes={[{ id: sofa.id, name: \"Sofa\" }]} create={createManualLead} />"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadItemTypeOption",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-add/type",
+          "signatures": ["interface LeadItemTypeOption"],
+          "summary": "An item type a lead may be about, with its name in the reader's language.",
+          "examples": [],
+          "members": [
+            {
+              "name": "id",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LeadAddProperties",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-add/type",
+          "signatures": ["interface LeadAddProperties"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "locale",
+              "type": "LeadLocale",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "words",
+              "type": "LeadWords",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "itemTypes",
+              "type": "readonly LeadItemTypeOption[]",
+              "optional": false,
+              "summary": "The item types to choose from.",
+              "default": ""
+            },
+            {
+              "name": "create",
+              "type": "(input: { messageText: string; itemTypeIds: string[] }) => Promise<ScreenAnswer>",
+              "optional": false,
+              "summary": "Makes the lead by hand (`lead-create` with the source `manual`): null once done, or why not.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-card",
+      "summary": "",
+      "exports": [
+        {
+          "name": "LeadCard",
+          "kind": "component",
+          "import": "@sharadox/lead-web-library/lead-card",
+          "signatures": ["LeadCard(properties: LeadCardProperties): Element"],
+          "summary": "One lead's card: who it is from (or \"No Client Yet\"), what they wrote, where it came from, what it is about, its next\nfollow-up (marked overdue once past), why it was lost; then its buttons (beside the details, centered on the card's\nheight, or under them on a phone): Make a Quotation, Follow Up (a dialog), Follow-Up Done and Mark as Lost (a\ndialog), each only with its handler and only while the lead is open.",
+          "examples": [
+            "<LeadCard lead={lead} locale=\"en\" words={LEAD_WORDS.en} timeZone=\"Europe/Lisbon\" now={now} onQuote={quote} />"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadView",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-card/type",
+          "signatures": ["interface LeadView extends LeadSummary"],
+          "summary": "A lead as a screen shows it: the application adds the names of what other libraries own.",
+          "examples": [],
+          "members": [
+            {
+              "name": "partyName",
+              "type": "string | null",
+              "optional": true,
+              "summary": "The Party's name (the application reads it from the party library).",
+              "default": ""
+            },
+            {
+              "name": "itemTypeNames",
+              "type": "readonly string[]",
+              "optional": true,
+              "summary": "The item types' names, in the reader's language.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LeadCardProperties",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-card/type",
+          "signatures": ["interface LeadCardProperties"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "lead",
+              "type": "LeadView",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "locale",
+              "type": "LeadLocale",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "words",
+              "type": "LeadWords",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "timeZone",
+              "type": "string",
+              "optional": false,
+              "summary": "The company's time zone, for the times shown and planned.",
+              "default": ""
+            },
+            {
+              "name": "now",
+              "type": "Date",
+              "optional": false,
+              "summary": "The page's time (the injected clock): a follow-up due before it is overdue.",
+              "default": ""
+            },
+            {
+              "name": "pending",
+              "type": "boolean",
+              "optional": true,
+              "summary": "Its change is on its way: the buttons wait.",
+              "default": ""
+            },
+            {
+              "name": "onQuote",
+              "type": "() => void",
+              "optional": true,
+              "summary": "Each button shows only with its handler (the account may write leads).",
+              "default": ""
+            },
+            {
+              "name": "onFollowUp",
+              "type": "(dueAt: string, noteText: string) => Promise<boolean>",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "onFollowUpFinish",
+              "type": "() => void",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "onLose",
+              "type": "(reasonText: string) => Promise<boolean>",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-close",
+      "summary": "",
+      "exports": [
+        {
+          "name": "closeLead",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-close",
+          "signatures": [
+            "closeLead(database: Kysely<LeadDatabase>, leadId: string, write: (transaction: Kysely<LeadDatabase>) => Promise<unknown>): Promise<Lead>"
+          ],
+          "summary": "Closes an open lead with its fact (`write` inserts it), finishing its open follow-ups in the same transaction;\nrefuses a lead that isn't there (`lead-not-found`) or is closed already (`lead-closed`). What `quoteLead` and\n`loseLead` share.",
+          "examples": [
+            "await closeLead(database, leadId, (transaction) => transaction.insertInto(\"lead_lost\").values(row).execute());"
+          ],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-create",
+      "summary": "",
+      "exports": [
+        {
+          "name": "createLead",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-create",
+          "signatures": ["createLead(database: Kysely<LeadDatabase>, properties: LeadCreateInput): Promise<Lead>"],
+          "summary": "Makes a lead (from the contact form, by hand, or from a referral) with what is known already, in one transaction.",
+          "examples": [
+            "const lead = await createLead(database, { source: \"contact-form\", messageText, partyId, itemTypeIds });"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadCreateInput",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-create/type",
+          "signatures": ["interface LeadCreateInput"],
+          "summary": "A new lead: where it came from and what the person wrote, and what is known already.",
+          "examples": [],
+          "members": [
+            {
+              "name": "source",
+              "type": "LeadSource",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "messageText",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "partyId",
+              "type": "string",
+              "optional": true,
+              "summary": "The Party it is from, when one exists (the platform makes it at once from a contact form's name and email).",
+              "default": ""
+            },
+            {
+              "name": "referralCodeId",
+              "type": "string",
+              "optional": true,
+              "summary": "The referral code it came with.",
+              "default": ""
+            },
+            {
+              "name": "itemTypeIds",
+              "type": "readonly string[]",
+              "optional": true,
+              "summary": "What it is about (item types); repeated ones count once.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-database",
+      "summary": "",
+      "exports": [
+        {
+          "name": "AuditColumns",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-database/type",
+          "signatures": ["interface AuditColumns"],
+          "summary": "Who made and last changed a row, and when: filled by the audit trigger, never written by hand.",
+          "examples": [],
+          "members": [
+            {
+              "name": "created_at",
+              "type": "ColumnType<Date, Date | undefined, never>",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "created_by",
+              "type": "ColumnType<string | null, string | null | undefined, never>",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "last_updated_at",
+              "type": "ColumnType<Date | null, never, never>",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "last_updated_by",
+              "type": "ColumnType<string | null, never, never>",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LeadTypeTable",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-database/type",
+          "signatures": ["interface LeadTypeTable extends AuditColumns"],
+          "summary": "A table that gives a lead (or a follow-up) one type, or one fact, with no data of its own.",
+          "examples": [],
+          "members": [
+            {
+              "name": "id",
+              "type": "Generated<string>",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "lead_id",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LeadDatabase",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-database/type",
+          "signatures": ["interface LeadDatabase"],
+          "summary": "The lead library's tables, as Kysely sees them.",
+          "examples": [],
+          "members": [
+            {
+              "name": "lead",
+              "type": "AuditColumns & { id: Generated<string>; message_text: string }",
+              "optional": false,
+              "summary": "A request before a quotation: what the person wrote.",
+              "default": ""
+            },
+            {
+              "name": "lead_party",
+              "type": "AuditColumns & { id: Generated<string>; lead_id: string; party_id: string }",
+              "optional": false,
+              "summary": "The Party the lead is from, once there is one (a thing of the party library: no foreign key here).",
+              "default": ""
+            },
+            {
+              "name": "lead_contact_form",
+              "type": "LeadTypeTable",
+              "optional": false,
+              "summary": "Where it came from: exactly one of the three.",
+              "default": ""
+            },
+            {
+              "name": "lead_manual",
+              "type": "LeadTypeTable",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "lead_referral",
+              "type": "LeadTypeTable",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "lead_referral_code",
+              "type": "AuditColumns & { id: Generated<string>; lead_id: string; referral_code_id: string }",
+              "optional": false,
+              "summary": "The referral code it came with (a thing of the referral library).",
+              "default": ""
+            },
+            {
+              "name": "lead_item_type",
+              "type": "AuditColumns & { id: Generated<string>; lead_id: string; item_type_id: string }",
+              "optional": false,
+              "summary": "What it is about: item types (things of the work library), any number.",
+              "default": ""
+            },
+            {
+              "name": "lead_follow_up",
+              "type": "AuditColumns & { id: Generated<string>; lead_id: string; due_at: Date; note_text: string }",
+              "optional": false,
+              "summary": "When to get back to the person, and why.",
+              "default": ""
+            },
+            {
+              "name": "lead_follow_up_done",
+              "type": "AuditColumns & { id: Generated<string>; lead_follow_up_id: string }",
+              "optional": false,
+              "summary": "A follow-up that was done.",
+              "default": ""
+            },
+            {
+              "name": "lead_quoted",
+              "type": "AuditColumns & { id: Generated<string>; lead_id: string; job_id: string }",
+              "optional": false,
+              "summary": "The lead became a quotation: the job made for it (a thing of the work library).",
+              "default": ""
+            },
+            {
+              "name": "lead_lost",
+              "type": "AuditColumns & { id: Generated<string>; lead_id: string; reason_text: string }",
+              "optional": false,
+              "summary": "The lead was lost, and why.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-follow-up-add",
+      "summary": "",
+      "exports": [
+        {
+          "name": "addLeadFollowUp",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-follow-up-add",
+          "signatures": [
+            "addLeadFollowUp(database: Kysely<LeadDatabase>, properties: LeadFollowUpAddInput): Promise<LeadFollowUp>"
+          ],
+          "summary": "Plans a follow-up on an open lead (it is then \"following up\"); refuses a lead that isn't there (`lead-not-found`)\nor is closed (`lead-closed`).",
+          "examples": [
+            "await addLeadFollowUp(database, { leadId, dueAt: new Date(\"2027-01-04T10:00Z\"), noteText: \"Call about the fabric.\" });"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadFollowUpAddInput",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-follow-up-add/type",
+          "signatures": ["interface LeadFollowUpAddInput"],
+          "summary": "A follow-up to plan on a lead.",
+          "examples": [],
+          "members": [
+            {
+              "name": "leadId",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "dueAt",
+              "type": "Date",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "noteText",
+              "type": "string",
+              "optional": false,
+              "summary": "Why, in the staff's words (1–2,000 characters).",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-follow-up-dialog",
+      "summary": "",
+      "exports": [
+        {
+          "name": "LeadFollowUpDialog",
+          "kind": "component",
+          "import": "@sharadox/lead-web-library/lead-follow-up-dialog",
+          "signatures": ["LeadFollowUpDialog(properties: LeadFollowUpDialogProperties): Element"],
+          "summary": "Plans a follow-up on a lead: a date and time (company time) and a note, then Save or Cancel. Save waits with a\nspinner, and the dialog closes once saved.",
+          "examples": [
+            "<LeadFollowUpDialog open={open} onClose={close} locale=\"en\" words={LEAD_WORDS.en} defaultDueAt=\"2027-01-05T10:00\" onSave={save} />"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadFollowUpDialogProperties",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-follow-up-dialog/type",
+          "signatures": ["interface LeadFollowUpDialogProperties"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "open",
+              "type": "boolean",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "onClose",
+              "type": "() => void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "locale",
+              "type": "LeadLocale",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "words",
+              "type": "LeadWords",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "defaultDueAt",
+              "type": "string",
+              "optional": false,
+              "summary": "Where the date and time start (`yyyy-mm-ddThh:mm`, company time): the next day at 10:00, for example.",
+              "default": ""
+            },
+            {
+              "name": "onSave",
+              "type": "(dueAt: string, noteText: string) => Promise<boolean>",
+              "optional": false,
+              "summary": "Saves it (the moment in company time, and the note): true once done, so the dialog closes.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-follow-up-finish",
+      "summary": "",
+      "exports": [
+        {
+          "name": "finishLeadFollowUp",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-follow-up-finish",
+          "signatures": [
+            "finishLeadFollowUp(database: Kysely<LeadDatabase>, properties: LeadFollowUpFinishInput): Promise<LeadFollowUp>"
+          ],
+          "summary": "Marks a follow-up done; refuses one that isn't there (`follow-up-not-found`) or is done already (`follow-up-done`).",
+          "examples": ["await finishLeadFollowUp(database, { followUpId });"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadFollowUpFinishInput",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-follow-up-finish/type",
+          "signatures": ["interface LeadFollowUpFinishInput"],
+          "summary": "Which follow-up was done.",
+          "examples": [],
+          "members": [
+            {
+              "name": "followUpId",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-list",
+      "summary": "",
+      "exports": [
+        {
+          "name": "listLeads",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-list",
+          "signatures": [
+            "listLeads(database: Kysely<LeadDatabase>, properties: LeadListInput): Promise<Page<LeadSummary>>"
+          ],
+          "summary": "One page of leads: one state's (New and every lead newest first, Following Up by the soonest follow-up, Quoted\nand Lost by the latest closed), at most `limit` (100), after `cursor`. Throws interface-web-library's\n`PageInputError` for a wrong limit or cursor.",
+          "examples": ["const page = await listLeads(database, { state: \"following-up\", cursor });"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadListInput",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-list/type",
+          "signatures": ["interface LeadListInput extends PageInput"],
+          "summary": "Which leads to list: one state's (every lead when left out), a page at a time.",
+          "examples": [],
+          "members": [
+            {
+              "name": "state",
+              "type": "LeadState",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-lose",
+      "summary": "",
+      "exports": [
+        {
+          "name": "loseLead",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-lose",
+          "signatures": ["loseLead(database: Kysely<LeadDatabase>, properties: LeadLoseInput): Promise<Lead>"],
+          "summary": "The lead was lost: records why and finishes its open follow-ups; refuses a lead that isn't there\n(`lead-not-found`) or is closed (`lead-closed`).",
+          "examples": ["await loseLead(database, { leadId, reasonText: \"Bought elsewhere.\" });"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadLoseInput",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-lose/type",
+          "signatures": ["interface LeadLoseInput"],
+          "summary": "A lead that was lost, and why.",
+          "examples": [],
+          "members": [
+            {
+              "name": "leadId",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "reasonText",
+              "type": "string",
+              "optional": false,
+              "summary": "In the staff's words (1–2,000 characters).",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-lose-dialog",
+      "summary": "",
+      "exports": [
+        {
+          "name": "LeadLoseDialog",
+          "kind": "component",
+          "import": "@sharadox/lead-web-library/lead-lose-dialog",
+          "signatures": ["LeadLoseDialog(properties: LeadLoseDialogProperties): Element"],
+          "summary": "Marks a lead as lost: why, then Save or Cancel. Save waits with a spinner, and the dialog closes once saved.",
+          "examples": ["<LeadLoseDialog open={open} onClose={close} words={LEAD_WORDS.en} onSave={lose} />"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadLoseDialogProperties",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-lose-dialog/type",
+          "signatures": ["interface LeadLoseDialogProperties"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "open",
+              "type": "boolean",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "onClose",
+              "type": "() => void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "words",
+              "type": "LeadWords",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "onSave",
+              "type": "(reasonText: string) => Promise<boolean>",
+              "optional": false,
+              "summary": "Saves why the lead was lost: true once done, so the dialog closes.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-migrate",
+      "summary": "",
+      "exports": [
+        {
+          "name": "migrateLead",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-migrate",
+          "signatures": ["migrateLead(database: Kysely<Schema>, options?: LeadMigrationOptions): Promise<string[]>"],
+          "summary": "Creates or updates the lead tables on their own, in their schema (`platform` by default, made when missing),\nrecorded in `lead_migration`, then puts the connection's search path back. Returns the names applied. An\napplication composing several libraries (platform-web-library's `migratePlatform`) applies `createLeadMigrations`\nitself instead.",
+          "examples": ["await migrateLead(database, { schema: \"platform\" });"],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-migration",
+      "summary": "",
+      "exports": [
+        {
+          "name": "LEAD_MIGRATION_TABLE",
+          "kind": "constant",
+          "import": "@sharadox/lead-web-library/lead-migration",
+          "signatures": ["LEAD_MIGRATION_TABLE: \"lead_migration\""],
+          "summary": "The table that records which lead migrations a database has applied, when they run on their own.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LEAD_OUTSIDE_REFERENCES",
+          "kind": "constant",
+          "import": "@sharadox/lead-web-library/lead-migration",
+          "signatures": ["LEAD_OUTSIDE_REFERENCES: readonly LeadOutsideReference[]"],
+          "summary": "The columns naming things of other libraries (a Party, a referral code, an item type, a job). The lead library\ndepends on none of them, so it gives these no foreign key; an application that has those tables too (the platform)\nadds the keys in its own link migrations.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "createLeadMigrations",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-migration",
+          "signatures": ["createLeadMigrations(properties?: LeadMigrationOptions): Migration[]"],
+          "summary": "The lead tables, forward only, for a schema (the migrations run with it first in the search path), by the\nworkspace's Database rules: `lead` (the message), its source (exactly one of `lead_contact_form`, `lead_manual`,\n`lead_referral`, at commit), `lead_party` and `lead_referral_code` (presence), `lead_item_type` (any number),\n`lead_follow_up` with its fact `lead_follow_up_done`, and the closing facts `lead_quoted` and `lead_lost` (at most\none; a closed lead takes no new follow-up). The first migration also writes the schema's audit and type-count\nfunctions (`create or replace`).",
+          "examples": [
+            "const migrations = createLeadMigrations({ schema: \"platform\", actorTable: \"account.application_account\" });"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadMigrationOptions",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-migration/type",
+          "signatures": ["interface LeadMigrationOptions"],
+          "summary": "Where the lead tables go, and whom their audit columns name.",
+          "examples": [],
+          "members": [
+            {
+              "name": "schema",
+              "type": "string",
+              "optional": true,
+              "summary": "The schema of the tables (`platform` by default).",
+              "default": ""
+            },
+            {
+              "name": "actorTable",
+              "type": "string",
+              "optional": true,
+              "summary": "The table of whoever acts, which the audit columns reference (`account.application_account` by default).",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LeadOutsideReference",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-migration/type",
+          "signatures": ["interface LeadOutsideReference"],
+          "summary": "A column naming a thing of another library, which an application composing both may give a foreign key.",
+          "examples": [],
+          "members": [
+            {
+              "name": "table",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "column",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "references",
+              "type": "string",
+              "optional": false,
+              "summary": "The other library's table (`party`, `referral_code`, `item_type`, `job`).",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-operation",
+      "summary": "",
+      "exports": [
+        {
+          "name": "createLeadOperations",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-operation",
+          "signatures": [
+            "createLeadOperations(): { lead-list; lead-read; lead-create; lead-update; lead-follow-up-add; lead-follow-up-finish; lead-quote; lead-lose }"
+          ],
+          "summary": "The lead operations, each declared once for an application's operation registry (its API routes, server actions,\nOpenAPI and `llms.txt`), all of the `lead` Action: `lead-list`, `lead-read`, `lead-create`, `lead-update`,\n`lead-follow-up-add`, `lead-follow-up-finish`, `lead-quote` and `lead-lose`. The application checks the way, parses\nthe input with `input`, and answers a thrown `LeadRefusal` as `{ \"refused\": reason }` (and a `PageInputError` as a\nwrong cursor).",
+          "examples": [
+            "const operations = createLeadOperations();\nconst create = operations[\"lead-create\"];\nconst created = await create.run(database, create.input.parse(body));"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadOperationWay",
+          "kind": "type",
+          "import": "@sharadox/lead-web-library/lead-operation/type",
+          "signatures": ["type LeadOperationWay = \"create\" | \"read\" | \"write\" | \"delete\""],
+          "summary": "The four ways of an Action in the account system.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadOperation",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-operation/type",
+          "signatures": ["interface LeadOperation"],
+          "summary": "One operation an API (and an agent) can call, declared once: its name (`lead-<verb>`, served at `/api/lead/<verb>`),\nthe way of the `lead` Action it needs, what it does, its input and output schemas, and what runs it with the parsed\ninput. It throws a `LeadRefusal` (or interface-web-library's `PageInputError`) for the application to answer as a\nrefusal.",
+          "examples": [],
+          "members": [
+            {
+              "name": "name",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "way",
+              "type": "LeadOperationWay",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "description",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "input",
+              "type": "Input",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "output",
+              "type": "Output",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "run",
+              "type": "(database: Kysely<LeadDatabase>, input: output<Input>) => Promise<output<Output>>",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-query",
+      "summary": "",
+      "exports": [
+        {
+          "name": "NEXT_FOLLOW_UP_AT",
+          "kind": "constant",
+          "import": "@sharadox/lead-web-library/lead-query",
+          "signatures": ["NEXT_FOLLOW_UP_AT: RawBuilder<Date | null>"],
+          "summary": "The earliest follow-up of the lead not done yet.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "CLOSED_AT",
+          "kind": "constant",
+          "import": "@sharadox/lead-web-library/lead-query",
+          "signatures": ["CLOSED_AT: RawBuilder<Date | null>"],
+          "summary": "When the lead was quoted or lost.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LEAD_STATE",
+          "kind": "constant",
+          "import": "@sharadox/lead-web-library/lead-query",
+          "signatures": ["LEAD_STATE: RawBuilder<LeadState>"],
+          "summary": "The lead's state, from its facts.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "selectLeads",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-query",
+          "signatures": [
+            "selectLeads(database: Kysely<LeadDatabase>): SelectQueryBuilder<LeadDatabase, \"lead\", { id: string; messageText: string; source: LeadSource; state: LeadState; partyId: string | null; referralCodeId: string…"
+          ],
+          "summary": "The query every lead read starts from: each lead as a `LeadSummary` (its source, state, Party, code, item types,\nnext follow-up, closing facts), to filter and order further.",
+          "examples": ["const leads = await selectLeads(database).where(LEAD_STATE, \"=\", \"new\").execute();"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "selectFollowUps",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-query",
+          "signatures": [
+            "selectFollowUps(database: Kysely<LeadDatabase>): SelectQueryBuilder<LeadDatabase, \"lead_follow_up\", { id: string; leadId: string; dueAt: Date; noteText: string; done: boolean; createdAt: Date }>"
+          ],
+          "summary": "A lead's follow-ups, in the order they are due.",
+          "examples": [
+            "const followUps = await selectFollowUps(database).where(\"lead_follow_up.lead_id\", \"=\", leadId).execute();"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "lockLead",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-query",
+          "signatures": [
+            "lockLead(database: Kysely<LeadDatabase>, leadId: string, properties?: { open?: boolean }): Promise<void>"
+          ],
+          "summary": "The lead, locked for the rest of the transaction, and whether it is still open; refuses one that isn't there\n(`lead-not-found`), or, when `open` is asked, one quoted or lost (`lead-closed`).",
+          "examples": ["await lockLead(transaction, leadId, { open: true });"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadSource",
+          "kind": "type",
+          "import": "@sharadox/lead-web-library/lead-query/type",
+          "signatures": ["type LeadSource = \"contact-form\" | \"manual\" | \"referral\""],
+          "summary": "Where a lead came from.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadState",
+          "kind": "type",
+          "import": "@sharadox/lead-web-library/lead-query/type",
+          "signatures": ["type LeadState = \"new\" | \"following-up\" | \"quoted\" | \"lost\""],
+          "summary": "Where a lead is: new, being followed up (an open follow-up), quoted (a job made for it) or lost.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadSummary",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-query/type",
+          "signatures": ["interface LeadSummary"],
+          "summary": "A lead as lists show it. Values another library owns are ids (`null` when there is none).",
+          "examples": [],
+          "members": [
+            {
+              "name": "id",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "messageText",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "source",
+              "type": "LeadSource",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "state",
+              "type": "LeadState",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "partyId",
+              "type": "string | null",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "referralCodeId",
+              "type": "string | null",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "itemTypeIds",
+              "type": "string[]",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "nextFollowUpId",
+              "type": "string | null",
+              "optional": false,
+              "summary": "The earliest follow-up not done yet, and when it is due.",
+              "default": ""
+            },
+            {
+              "name": "nextFollowUpAt",
+              "type": "Date | null",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "quotedJobId",
+              "type": "string | null",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "lostReasonText",
+              "type": "string | null",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "createdAt",
+              "type": "Date",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "closedAt",
+              "type": "Date | null",
+              "optional": false,
+              "summary": "When it was quoted or lost.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LeadFollowUp",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-query/type",
+          "signatures": ["interface LeadFollowUp"],
+          "summary": "When to get back to the person, and why.",
+          "examples": [],
+          "members": [
+            {
+              "name": "id",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "leadId",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "dueAt",
+              "type": "Date",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "noteText",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "done",
+              "type": "boolean",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "createdAt",
+              "type": "Date",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "Lead",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-query/type",
+          "signatures": ["interface Lead extends LeadSummary"],
+          "summary": "A lead with its follow-ups, in the order they are due.",
+          "examples": [],
+          "members": [
+            {
+              "name": "followUps",
+              "type": "LeadFollowUp[]",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-quote",
+      "summary": "",
+      "exports": [
+        {
+          "name": "quoteLead",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-quote",
+          "signatures": ["quoteLead(database: Kysely<LeadDatabase>, properties: LeadQuoteInput): Promise<Lead>"],
+          "summary": "The lead became a quotation: records the job made for it (one lead per job) and finishes its open follow-ups;\nrefuses a lead that isn't there (`lead-not-found`) or is closed (`lead-closed`). The platform's \"Make a Quotation\"\nmakes the client and the draft job, then calls it in the same transaction.",
+          "examples": ["const lead = await quoteLead(transaction, { leadId, jobId: job.id });"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadQuoteInput",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-quote/type",
+          "signatures": ["interface LeadQuoteInput"],
+          "summary": "A lead that became a quotation, and the job made for it.",
+          "examples": [],
+          "members": [
+            {
+              "name": "leadId",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "jobId",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-read",
+      "summary": "",
+      "exports": [
+        {
+          "name": "readLead",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-read",
+          "signatures": ["readLead(database: Kysely<LeadDatabase>, properties: LeadReadInput): Promise<Lead>"],
+          "summary": "A lead with its follow-ups; refuses one that isn't there (`lead-not-found`).",
+          "examples": ["const lead = await readLead(database, { leadId });"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadReadInput",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-read/type",
+          "signatures": ["interface LeadReadInput"],
+          "summary": "Which lead to read.",
+          "examples": [],
+          "members": [
+            {
+              "name": "leadId",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-refusal",
+      "summary": "",
+      "exports": [
+        {
+          "name": "LeadRefusal",
+          "kind": "class",
+          "import": "@sharadox/lead-web-library/lead-refusal",
+          "signatures": ["class LeadRefusal extends Error"],
+          "summary": "A lead operation refused for a known reason (`lead-not-found`, `lead-closed`, `follow-up-not-found`,\n`follow-up-done`): the operations answer it as `{ refused: reason }`, and screens translate it.",
+          "examples": ["throw new LeadRefusal(\"lead-closed\");"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "isLeadRefusal",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-refusal",
+          "signatures": ["isLeadRefusal(error: unknown): error is LeadRefusal"],
+          "summary": "Whether something thrown is a `LeadRefusal`.",
+          "examples": ["if (isLeadRefusal(error)) return { refused: error.reason };"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadRefusalReason",
+          "kind": "type",
+          "import": "@sharadox/lead-web-library/lead-refusal/type",
+          "signatures": [
+            "type LeadRefusalReason = \"lead-not-found\" | \"lead-closed\" | \"follow-up-not-found\" | \"follow-up-done\""
+          ],
+          "summary": "Why a lead operation was refused (an identifier the application translates).",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-section",
+      "summary": "",
+      "exports": [
+        {
+          "name": "LeadSection",
+          "kind": "component",
+          "import": "@sharadox/lead-web-library/lead-section",
+          "signatures": ["LeadSection(properties: LeadSectionProperties): Element"],
+          "summary": "One state's leads on the Leads area (New, Following Up, Quoted, Lost): its heading at once, a skeleton card per\nlead while they are on their way, then a card per lead, a page at a time. A change shows at once (a quoted or lost\nlead leaves the section with a loader, and comes back if the server refuses), and its result as a notification\nthat says what was done (\"Quotation made.\", \"Follow-up added.\", \"Follow-up done.\", \"Marked as lost.\").\nNeeds interface-web-library's `ToastProvider` above it.",
+          "examples": [
+            "<LeadSection state=\"new\" locale=\"en\" timeZone=\"Europe/Lisbon\" now={now} leads={listLeadViews(\"new\")} actions={actions} />"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadActions",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-section/type",
+          "signatures": ["interface LeadActions"],
+          "summary": "The server actions a lead section's buttons call, each answering null once done or why not (`ScreenAnswer`). A\nbutton shows only with its action (the application leaves out what the account may not do).",
+          "examples": [],
+          "members": [
+            {
+              "name": "quote",
+              "type": "(leadId: string) => Promise<ScreenAnswer>",
+              "optional": true,
+              "summary": "Makes the client and the draft job, and quotes the lead (the application's \"Make a Quotation\").",
+              "default": ""
+            },
+            {
+              "name": "followUpAdd",
+              "type": "(leadId: string, dueAt: string, noteText: string) => Promise<ScreenAnswer>",
+              "optional": true,
+              "summary": "Plans a follow-up: the moment in company time (`yyyy-mm-ddThh:mm`), the application turning it into an instant.",
+              "default": ""
+            },
+            {
+              "name": "followUpFinish",
+              "type": "(followUpId: string) => Promise<ScreenAnswer>",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "lose",
+              "type": "(leadId: string, reasonText: string) => Promise<ScreenAnswer>",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LeadSectionProperties",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-section/type",
+          "signatures": ["interface LeadSectionProperties"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "state",
+              "type": "LeadState",
+              "optional": false,
+              "summary": "The state whose leads it shows: its heading, its words when empty, and its heading's id (`lead-<state>`), for the area's side menu.",
+              "default": ""
+            },
+            {
+              "name": "locale",
+              "type": "LeadLocale",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "words",
+              "type": "LeadWords",
+              "optional": true,
+              "summary": "The screens' words; the library's own for the locale by default.",
+              "default": ""
+            },
+            {
+              "name": "timeZone",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "now",
+              "type": "Date",
+              "optional": false,
+              "summary": "The page's time (the injected clock).",
+              "default": ""
+            },
+            {
+              "name": "leads",
+              "type": "Promise<Page<LeadView>>",
+              "optional": false,
+              "summary": "The first page, on its way (not awaited: the section shows at once).",
+              "default": ""
+            },
+            {
+              "name": "readLeadPage",
+              "type": "PageRead<LeadView>",
+              "optional": true,
+              "summary": "Reads the next page as the list's end scrolls near.",
+              "default": ""
+            },
+            {
+              "name": "actions",
+              "type": "LeadActions",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-test-view",
+      "summary": "",
+      "exports": [
+        {
+          "name": "testLeadView",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-test-view",
+          "signatures": ["testLeadView(changes?: Partial<LeadView>): LeadView"],
+          "summary": "For tests: a lead as a screen shows it, new and from the contact form unless `changes` say otherwise.",
+          "examples": [
+            "const lead = testLeadView({ state: \"following-up\", nextFollowUpAt: new Date(\"2027-01-04T10:00Z\") });"
+          ],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-time",
+      "summary": "",
+      "exports": [
+        {
+          "name": "formatLeadTime",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-time",
+          "signatures": ["formatLeadTime(moment: Date, locale: \"en\" | \"pt\", timeZone: string): string"],
+          "summary": "A moment written for a reader, in the company's time zone (\"4 Jan 2027, 10:00\").",
+          "examples": [
+            "formatLeadTime(new Date(\"2027-01-04T10:00Z\"), \"en\", \"Europe/Lisbon\"); // \"4 Jan 2027, 10:00\""
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "nextDayAt",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-time",
+          "signatures": ["nextDayAt(now: Date, timeZone: string, time: string): string"],
+          "summary": "The next day at `time` in the company's time zone, as a date and time field holds it (`yyyy-mm-ddThh:mm`): what a\nnew follow-up starts at.",
+          "examples": [
+            "nextDayAt(new Date(\"2027-01-04T23:30Z\"), \"Europe/Lisbon\", \"10:00\"); // \"2027-01-06T10:00\""
+          ],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-transaction",
+      "summary": "",
+      "exports": [
+        {
+          "name": "inLeadTransaction",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-transaction",
+          "signatures": [
+            "inLeadTransaction(database: Kysely<LeadDatabase>, work: (transaction: Kysely<LeadDatabase>) => Promise<Result>): Promise<Result>"
+          ],
+          "summary": "Runs `work` in a transaction: the caller's when `database` already is one (the platform runs a lead change with\neverything it causes), a new one otherwise.",
+          "examples": [
+            "await inLeadTransaction(database, (transaction) => transaction.insertInto(\"lead_lost\").values(row).execute());"
+          ],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-update",
+      "summary": "",
+      "exports": [
+        {
+          "name": "updateLead",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-update",
+          "signatures": ["updateLead(database: Kysely<LeadDatabase>, properties: LeadUpdateInput): Promise<Lead>"],
+          "summary": "Changes an open lead: its message, its Party, its referral code, what it is about (only what is given); refuses a\nlead that isn't there (`lead-not-found`) or is closed (`lead-closed`).",
+          "examples": ["await updateLead(database, { leadId, partyId: party.id, itemTypeIds: [sofa.id] });"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadUpdateInput",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-update/type",
+          "signatures": ["interface LeadUpdateInput"],
+          "summary": "What changes on an open lead: only what is given; `null` takes a Party or a code away.",
+          "examples": [],
+          "members": [
+            {
+              "name": "leadId",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "messageText",
+              "type": "string",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "partyId",
+              "type": "string | null",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "referralCodeId",
+              "type": "string | null",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "itemTypeIds",
+              "type": "readonly string[]",
+              "optional": true,
+              "summary": "The whole new list of item types (repeated ones count once).",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "lead-words",
+      "summary": "",
+      "exports": [
+        {
+          "name": "LEAD_WORDS",
+          "kind": "constant",
+          "import": "@sharadox/lead-web-library/lead-words",
+          "signatures": ["LEAD_WORDS: Readonly<Record<LeadLocale, LeadWords>>"],
+          "summary": "The lead screens' words in English and Portuguese (Title Case for headings, labels and buttons; sentences for\nnotices). An application may pass its own instead (`words` on each screen).",
+          "examples": ["LEAD_WORDS.pt.quote; // \"Fazer Orçamento\""],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "explainRefusal",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/lead-words",
+          "signatures": ["explainRefusal(words: LeadWords, reason: string): string"],
+          "summary": "The words of a refusal's reason: the lead library's own, or the general refusal for another's.",
+          "examples": ["explainRefusal(LEAD_WORDS.en, \"lead-closed\"); // \"This lead is closed already.\""],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadLocale",
+          "kind": "type",
+          "import": "@sharadox/lead-web-library/lead-words/type",
+          "signatures": ["type LeadLocale = \"en\" | \"pt\""],
+          "summary": "The languages the lead screens speak.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LeadWords",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/lead-words/type",
+          "signatures": ["interface LeadWords"],
+          "summary": "Every word of the lead screens, in one language.",
+          "examples": [],
+          "members": [
+            {
+              "name": "states",
+              "type": "Record<LeadState, string>",
+              "optional": false,
+              "summary": "Each state, as a section heading and a badge.",
+              "default": ""
+            },
+            {
+              "name": "stateTexts",
+              "type": "Record<LeadState, string>",
+              "optional": false,
+              "summary": "What the leads of each state are, under its heading, in plain words.",
+              "default": ""
+            },
+            {
+              "name": "empty",
+              "type": "Record<LeadState, string>",
+              "optional": false,
+              "summary": "What a section says when it has no lead.",
+              "default": ""
+            },
+            {
+              "name": "sources",
+              "type": "Record<LeadSource, string>",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "refusals",
+              "type": "Record<LeadRefusalReason, string>",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "noParty",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "loading",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "overdue",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "followUpOn",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "quote",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "followUp",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "followUpFinish",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "lose",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "add",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "message",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "about",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "note",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "reason",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "date",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "time",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "chooseDate",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "previousMonth",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "nextMonth",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "save",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "cancel",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "close",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "done",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "quoted",
+              "type": "string",
+              "optional": false,
+              "summary": "Said once Make a Quotation is done.",
+              "default": ""
+            },
+            {
+              "name": "followUpAdded",
+              "type": "string",
+              "optional": false,
+              "summary": "Said once a follow-up is added.",
+              "default": ""
+            },
+            {
+              "name": "followUpFinished",
+              "type": "string",
+              "optional": false,
+              "summary": "Said once a follow-up is done.",
+              "default": ""
+            },
+            {
+              "name": "lost",
+              "type": "string",
+              "optional": false,
+              "summary": "Said once a lead is marked as lost.",
+              "default": ""
+            },
+            {
+              "name": "failed",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "refused",
+              "type": "string",
+              "optional": false,
+              "summary": "Refusals the screens don't know (another library's).",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "test-lead-database",
+      "summary": "",
+      "exports": [
+        {
+          "name": "createTestLeadDatabase",
+          "kind": "function",
+          "import": "@sharadox/lead-web-library/test-lead-database",
+          "signatures": ["createTestLeadDatabase(): Promise<TestLeadDatabase>"],
+          "summary": "A Postgres in memory (PGlite) with the leads' tables migrated into `platform`, the connection looking there first,\nand a stand-in for the account system's `account.application_account` (an id): for this library's tests, and for\nany application's tests of leads without the account system. Needs `@electric-sql/pglite`.",
+          "examples": [
+            "const memory = await createTestLeadDatabase();\nconst lead = await createLead(memory.database, { source: \"manual\", messageText: \"Cushions.\" });\nawait memory.close();"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "TestLeadDatabase",
+          "kind": "interface",
+          "import": "@sharadox/lead-web-library/test-lead-database/type",
+          "signatures": ["interface TestLeadDatabase extends MemoryDatabase<LeadDatabase>"],
+          "summary": "A migrated leads' database in memory, with a stand-in for the account system's actor table.",
+          "examples": [],
+          "members": [
+            {
+              "name": "createActor",
+              "type": "() => Promise<string>",
+              "optional": false,
+              "summary": "Adds a row to the stand-in `account.application_account` (whoever acts, for the audit columns), returning its id.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    }
+  ]
+}
